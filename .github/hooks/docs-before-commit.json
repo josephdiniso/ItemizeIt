@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "type": "command",
+        "bash": "python3 \"$COPILOT_HOOK_DIR/check_docs_before_commit.py\"",
+        "matcher": "bash",
+        "timeoutSec": 60
+      }
+    ]
+  }
+}

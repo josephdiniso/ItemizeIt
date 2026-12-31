@@ -1,0 +1,5 @@
+MerchantName,Amount,SaleDate,PostDate
+Corner Grocer,42.10,2026-12-01,2026-12-02
+Corner Grocer,42.10,12/01/2026,2026-12-02
+Corner Grocer,$42.10,2026-12-01,2026-12-02
+,10.00,2026-12-01,2026-12-02

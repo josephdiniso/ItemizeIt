@@ -1,0 +1,11 @@
+{
+  "Card Name": "Example Card",
+  "Columns": {
+    "MerchantName": "Description",
+    "Amount": "Amount",
+    "SaleDate": "Transaction Date",
+    "PostDate": "Post Date"
+  },
+  "Date Format": "%m/%d/%Y",
+  "Negate Amount": true
+}
