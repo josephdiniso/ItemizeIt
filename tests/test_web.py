@@ -89,8 +89,13 @@ class WebTest(unittest.TestCase):
         self.assertEqual(caught.exception.code, 403)
 
         with OPENER.open(self.base + "/", timeout=5) as response:
+            html = response.read().decode()
             self.assertIn("default-src 'self'", response.headers["Content-Security-Policy"])
-            self.assertIn("<title>ItemizeIt</title>", response.read().decode())
+            self.assertIn("<title>ItemizeIt</title>", html)
+            self.assertRegex(
+                html,
+                r'<a class="brand" href="/statements">\s*<img src="/favicon\.ico"[^>]*>\s*<h1>ItemizeIt</h1>\s*</a>',
+            )
 
     def test_import_review_export(self):
         """Import an upload with a card config, categorize, add notes, and append to the export file."""
@@ -171,6 +176,21 @@ class WebTest(unittest.TestCase):
         self.request("DELETE", "/api/configs/chase")
         self.request("DELETE", "/api/configs/chase", status=400)
         self.assertEqual(self.request("GET", "/api/configs"), [])
+
+    def test_card_sample_is_saved_for_editing(self):
+        """The sample statement saved with a card is returned for editing and kept by plain config saves."""
+        self.request("PUT", "/api/configs/chase", {"config": CHASE, "sample": ISSUER})
+        self.assertEqual(self.request("GET", "/api/configs"), [{"name": "chase", "config": CHASE}])
+        self.assertEqual(self.request("GET", "/api/configs/chase/sample"), {"text": ISSUER})
+        self.request("PUT", "/api/configs/chase", {**CHASE, "Negate Amount": True})
+        self.assertEqual(self.request("GET", "/api/configs/chase/sample"), {"text": ISSUER})
+        self.request("PUT", "/api/configs/chase", {"config": CHASE, "sample": 42}, status=400)
+        self.request("PUT", "/api/configs/chase", {"config": {**CHASE, "Colour": "blue"}, "sample": ISSUER}, status=400)
+        self.assertEqual(self.request("GET", "/api/configs/chase/sample"), {"text": ISSUER})
+        name = quote("Caf\u00e9 / Travel", safe="")
+        self.request("PUT", f"/api/configs/{name}", {"config": CHASE, "sample": None})
+        self.assertEqual(self.request("GET", f"/api/configs/{name}/sample"), {"text": None})
+        self.request("GET", "/api/configs/missing/sample", status=400)
 
     def test_card_names_with_url_characters(self):
         for name in ["Chase Sapphire", "Caf\u00e9 / Travel #1? 5% + 'Visa'", "%2F"]:

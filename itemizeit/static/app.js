@@ -898,6 +898,8 @@ async function cardsPage(editName = null) {
   if (version !== navigation) return;
   const edit = editName ? configs.find((c) => c.name === editName) : null;
   if (editName && !edit) throw new Error(`No card config '${editName}'.`);
+  const savedSample = edit ? (await api("GET", `/api/configs/${encodeURIComponent(edit.name)}/sample`)).text : null;
+  if (version !== navigation) return;
   render(
     h("div", { class: "page-heading" },
       h("div", {}, h("h2", {}, "Cards"),
@@ -914,7 +916,7 @@ async function cardsPage(editName = null) {
     h("div", { class: "section-heading" },
       h("h3", {}, edit ? `Edit ${edit.config["Card Name"]}` : "Add a card"),
       h("p", { class: "hint" }, "Use a sample CSV to match your bank's columns to the details below.")),
-    cardForm(edit),
+    cardForm(edit, savedSample),
   );
 }
 
@@ -925,9 +927,10 @@ async function removeCard(name) {
   await navigate("/cards", { replace: true, preserveMessage: true });
 }
 
-function cardForm(edit) {
+function cardForm(edit, savedSample = null) {
   const current = edit ? edit.config : { "Card Name": "", Columns: {}, "Date Format": "%m/%d/%Y", "Negate Amount": false };
   let sample = null;
+  let sampleLoad = 0;
   let previewRequest = 0;
   let source = null;
   const name = h("input", { type: "text", value: edit && edit.name, placeholder: "Defaults to Card name" });
@@ -1001,32 +1004,46 @@ function cardForm(edit) {
     }
   }
 
-  file.addEventListener("change", async () => {
-    const selected = file.files[0];
+  // Shows a sample statement (a chosen file or the one saved with the card) and its mappings.
+  async function useSample(read) {
+    const load = ++sampleLoad;
     ++previewRequest;
-    show("");
     sample = null;
     source = null;
     setSampleReady(false);
     preview.replaceChildren();
-    reference.replaceChildren(h("p", { class: "empty-state" }, selected ? "Reading statement..." :
-      "Choose a statement file to see its first five rows here."));
-    if (!selected) return;
+    reference.replaceChildren(h("p", { class: "empty-state" }, "Reading statement..."));
     try {
-      const contents = await selected.text();
-      if (file.files[0] !== selected) return;
+      const contents = await read();
+      if (load !== sampleLoad) return;
       const result = await api("POST", "/api/configs/preview", { text: contents });
-      if (file.files[0] !== selected) return;
+      if (load !== sampleLoad) return;
       sample = contents;
       source = result;
       fill(result.headers);
       await refresh();
-      if (file.files[0] === selected) setSampleReady(result.headers.length > 0);
+      if (load === sampleLoad) setSampleReady(result.headers.length > 0);
     } catch (error) {
-      if (file.files[0] !== selected) return;
+      if (load !== sampleLoad) return;
       sample = null;
       source = null;
       reference.replaceChildren(h("p", { class: "error", role: "alert" }, `Could not read statement. ${error.message}`));
+    }
+  }
+
+  file.addEventListener("change", () => {
+    const selected = file.files[0];
+    show("");
+    if (selected) useSample(() => selected.text());
+    else if (savedSample !== null) useSample(async () => savedSample);
+    else {
+      ++sampleLoad;
+      ++previewRequest;
+      sample = null;
+      source = null;
+      setSampleReady(false);
+      preview.replaceChildren();
+      reference.replaceChildren(h("p", { class: "empty-state" }, "Choose a statement file to see its first five rows here."));
     }
   });
   for (const input of [card, dateFormat, ...Object.values(selects)]) {
@@ -1047,10 +1064,12 @@ function cardForm(edit) {
   const actions = h("div", { class: "form-actions" }, saveButton,
     edit && h("button", { type: "button", onclick: () => run(() => navigate("/cards")) }, "Cancel"));
   setSampleReady(false);
+  if (savedSample !== null) useSample(async () => savedSample);
 
   return h("form", { class: "card-setup", onsubmit: (e) => { e.preventDefault(); run(async () => {
     if (saveButton.disabled) return;
-    await api("PUT", `/api/configs/${encodeURIComponent(name.value.trim() || card.value.trim())}`, config());
+    await api("PUT", `/api/configs/${encodeURIComponent(name.value.trim() || card.value.trim())}`,
+      { config: config(), sample });
     show(`Saved ${card.value.trim()}.`);
     await navigate("/cards", { replace: true, preserveMessage: true });
   }); } },
@@ -1062,20 +1081,31 @@ function cardForm(edit) {
     h("section", { class: "setup-section" },
       h("h3", {}, "Sample statement"),
       h("label", { class: "sample-upload" }, "Choose a CSV from this card", file),
+      savedSample !== null && h("p", { class: "hint saved-sample" },
+        "Showing the sample saved with this card. Choose another CSV to replace it."),
       reference),
     mappingSection, actions,
   );
 }
 
+const brand = document.querySelector(".brand");
+
 async function quit() {
   await api("POST", "/api/quit");
   review = null;
+  brand.removeAttribute("href");
   document.querySelector("nav").remove();
   document.getElementById("quit").remove();
   show("");
   render(h("h2", {}, "ItemizeIt has stopped."), h("p", {}, "You can close this tab."));
 }
 
+brand.addEventListener("click", (event) => {
+  if (!brand.hasAttribute("href")) return;
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  run(() => navigate("/statements"));
+});
 for (const button of document.querySelectorAll("nav [data-page]")) {
   button.addEventListener("click", () => run(() => navigate(`/${button.dataset.page}`)));
 }

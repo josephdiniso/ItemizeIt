@@ -38,7 +38,8 @@ h1, h2, h3, p { margin-top: 0; }
 h2 { font-size: 1.45rem; letter-spacing: -0.035em; margin-bottom: 1rem; }
 h3 { font-size: 1rem; margin-bottom: 0.3rem; }
 .sidebar { width: 216px; position: fixed; inset: 0 auto 0 0; display: flex; flex-direction: column; padding: 1.7rem 1rem; background: white; border-right: 1px solid var(--border); }
-.brand { display: flex; align-items: center; gap: 0.6rem; padding: 0 0.5rem; }
+.brand { display: flex; align-items: center; gap: 0.6rem; width: fit-content; padding: 0.35rem 0.5rem; margin: -0.35rem 0; border-radius: 7px; color: inherit; text-decoration: none; transition: background 120ms, color 120ms; }
+.brand[href]:hover { background: #f0f5ff; color: #204fb9; }
 .brand h1 { font-size: 1.3rem; letter-spacing: -0.04em; margin: 0; }
 .nav-label, .eyebrow { color: var(--muted); font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.12em; }
 .nav-label { margin: 2.5rem 0 0.65rem 0.75rem; }
@@ -170,6 +171,7 @@ th .mapping-band { background: var(--mapping-header); }
 .form-grid input:not([type="checkbox"]), .form-grid select { width: 100%; }
 .sample-upload { margin-bottom: 1.5rem; }
 .sample-upload input { width: 100%; }
+.saved-sample { margin: -0.75rem 0 1.25rem; }
 .source-preview .empty-state { margin: 0; }
 .column-mappings { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .format-options { margin-top: 1.5rem; align-items: center; }
@@ -228,7 +230,7 @@ th .mapping-band { background: var(--mapping-header); }
 }
 @media (max-width: 760px) {
   .sidebar { position: static; width: auto; padding: 1rem; border-right: 0; border-bottom: 1px solid var(--border); flex-direction: row; flex-wrap: wrap; align-items: center; gap: 1rem; }
-  .brand { padding: 0; }
+  .brand { padding: 0.25rem 0.4rem; margin: -0.25rem -0.4rem; }
   .nav-label, .sidebar-footer p, .sidebar-footer .local-badge, .workspace-bar { display: none; }
   nav { order: 3; width: 100%; grid-template-columns: repeat(2, 1fr); }
   nav button { text-align: center; padding: 0.6rem; }
@@ -259,5 +261,5 @@ th .mapping-band { background: var(--mapping-header); }
   .page-heading { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
-  button { transition: none; }
+  button, .brand { transition: none; }
 }

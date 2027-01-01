@@ -227,8 +227,17 @@ def preview_config(app, store, body):
 
 @route("PUT", r"/api/configs/([^/]+)")
 def save_config(app, store, body, name):
-    store.save_config(unquote(name), from_dict(body))
+    # Either the plain config JSON (keeps any saved sample) or {"config": ..., "sample": text or null}.
+    if set(body) == {"config", "sample"}:
+        store.save_config(unquote(name), from_dict(body["config"]), body["sample"])
+    else:
+        store.save_config(unquote(name), from_dict(body))
     return {}
+
+
+@route("GET", r"/api/configs/([^/]+)/sample")
+def config_sample(app, store, body, name):
+    return {"text": store.config_sample(unquote(name))}
 
 
 @route("DELETE", r"/api/configs/([^/]+)")

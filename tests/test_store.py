@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from itemizeit.config import Config
 from itemizeit.csvio import ItemizeError
 from itemizeit.store import Store, VERSION
 
@@ -101,5 +102,29 @@ class StatementNameTest(unittest.TestCase):
                 self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], VERSION)
                 store.rename_statement(sid, "Updated")
                 self.assertEqual(store.statements()[0][1], "Updated")
+            finally:
+                store.close()
+
+
+class ConfigSampleMigrationTest(unittest.TestCase):
+    def test_version_five_migration_preserves_configs(self):
+        columns = {"MerchantName": "Description", "Amount": "Amount", "SaleDate": "Date", "PostDate": "Date"}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "old.db"
+            store = Store(path)
+            try:
+                store.save_config("visa", Config("Visa", columns, "%m/%d/%Y", True))
+                with store.db:
+                    store.db.execute("ALTER TABLE card_configs DROP COLUMN sample")
+                    store.db.execute("PRAGMA user_version = 5")
+            finally:
+                store.close()
+            store = Store(path)
+            try:
+                self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], VERSION)
+                self.assertEqual(store.configs(), [("visa", Config("Visa", columns, "%m/%d/%Y", True))])
+                self.assertIsNone(store.config_sample("visa"))
+                store.save_config("visa", store.get_config("visa"), "Description,Amount,Date\n")
+                self.assertEqual(store.config_sample("visa"), "Description,Amount,Date\n")
             finally:
                 store.close()

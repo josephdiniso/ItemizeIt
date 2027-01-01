@@ -89,6 +89,26 @@ class StoreConfigTest(unittest.TestCase):
                     self.store.save_config(name, config)
         self.assertEqual(self.store.configs(), [])
 
+    def test_sample_statement_is_saved_and_kept(self):
+        """A sample saved with a config survives plain replacements, can be replaced or cleared, and goes with it."""
+        sample = "Description,Amount,Date\nShop,1.00,2026-12-01\n"
+        self.store.save_config("visa", Config("Visa", COLUMNS))
+        self.assertIsNone(self.store.config_sample("visa"))
+        self.store.save_config("visa", Config("Visa", COLUMNS), sample)
+        self.assertEqual(self.store.config_sample("visa"), sample)
+        self.store.save_config("VISA", Config("Visa Signature", COLUMNS))
+        self.assertEqual(self.store.config_sample("visa"), sample)
+        self.assertEqual(self.store.configs(), [("VISA", Config("Visa Signature", COLUMNS))])
+        self.store.save_config("visa", Config("Visa", COLUMNS), "Description,Amount,Date\n")
+        self.assertEqual(self.store.config_sample("visa"), "Description,Amount,Date\n")
+        with self.assertRaises(ItemizeError):
+            self.store.save_config("visa", Config("Visa", COLUMNS), 42)
+        self.store.save_config("visa", Config("Visa", COLUMNS), None)
+        self.assertIsNone(self.store.config_sample("visa"))
+        self.store.remove_config("visa")
+        with self.assertRaises(ItemizeError):
+            self.store.config_sample("visa")
+
 
 if __name__ == "__main__":
     unittest.main()

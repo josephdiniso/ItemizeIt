@@ -87,7 +87,10 @@ itemizeit configs remove NAME
 
 `NAME` may contain spaces, punctuation, and Unicode; quote it when needed in the
 shell. ASCII letters match case-insensitively. In the web app, Short name is
-optional and defaults to Card name when left blank.
+optional and defaults to Card name when left blank. The web app also saves the
+sample statement used to set up a card, so editing the card shows its columns
+and mappings again without choosing the file. Replacing a config with `add` or
+`load` keeps any saved sample.
 
 | `add` option | Description |
 | --- | --- |

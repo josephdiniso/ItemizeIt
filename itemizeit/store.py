@@ -5,7 +5,10 @@ from pathlib import Path
 from .config import Config, check_name, validate
 from .csvio import REQUIRED, ItemizeError, key, parse_statement, read_statement, write_export
 
-VERSION = 5
+VERSION = 6
+KEEP = object()  # save_config: leave any stored sample statement unchanged.
+CONFIG_COLUMNS = ("name, card_name, merchant_column, amount_column, sale_date_column, post_date_column, "
+                  "date_format, negate_amount")
 SEED = ["Groceries", "Dining", "Transportation", "Shopping", "Bills & Utilities", "Other"]
 
 SCHEMA = """
@@ -23,7 +26,9 @@ CREATE TABLE card_configs (
     sale_date_column TEXT NOT NULL,
     post_date_column TEXT NOT NULL,
     date_format TEXT NOT NULL,
-    negate_amount INTEGER NOT NULL
+    negate_amount INTEGER NOT NULL,
+    -- Sample statement CSV used to set up the mapping, shown again when editing.
+    sample TEXT
 );
 CREATE TABLE statements (
     id INTEGER PRIMARY KEY,
@@ -68,16 +73,19 @@ class Store:
                 self.db.executescript(SCHEMA)
                 self.db.executemany("INSERT INTO categories (sort_order, name) VALUES (?, ?)", enumerate(SEED, 1))
                 self.db.execute(f"PRAGMA user_version = {VERSION}")
-        elif version in (3, 4):
+        elif 3 <= version < VERSION:
             with self.db:
                 self.db.execute("BEGIN")
-                if version == 3:
+                if version < 4:
                     self.db.execute("ALTER TABLE categories ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
                     self.db.execute("UPDATE categories SET sort_order = id")
-                self.db.execute("ALTER TABLE statements ADD COLUMN name TEXT NOT NULL DEFAULT ''")
-                self.db.executemany("UPDATE statements SET name = ? WHERE id = ?",
-                                    [(Path(source).name, sid) for sid, source in
-                                     self.db.execute("SELECT id, source FROM statements").fetchall()])
+                if version < 5:
+                    self.db.execute("ALTER TABLE statements ADD COLUMN name TEXT NOT NULL DEFAULT ''")
+                    self.db.executemany("UPDATE statements SET name = ? WHERE id = ?",
+                                        [(Path(source).name, sid) for sid, source in
+                                         self.db.execute("SELECT id, source FROM statements").fetchall()])
+                if self.db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'card_configs'").fetchone():
+                    self.db.execute("ALTER TABLE card_configs ADD COLUMN sample TEXT")
                 self.db.execute(f"PRAGMA user_version = {VERSION}")
         elif version != VERSION:
             self.db.close()
@@ -304,25 +312,41 @@ class Store:
                     seen.add(tid)
         return result
 
-    def save_config(self, name, config: Config):
-        """Validate and save a card config, replacing any config with the same name."""
+    def save_config(self, name, config: Config, sample=KEEP):
+        """Validate and save a card config, replacing any config with the same name.
+
+        sample is the sample statement CSV text, or None to clear it. By default a
+        replaced config keeps its stored sample.
+        """
         name, config = check_name(name), validate(config)
+        if sample is not KEEP and sample is not None and not isinstance(sample, str):
+            raise ItemizeError("sample statement must be text")
+        columns = CONFIG_COLUMNS.split(", ")
+        updates = columns + ([] if sample is KEEP else ["sample"])
         with self.db:
             self.db.execute(
-                "INSERT OR REPLACE INTO card_configs VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                f"""INSERT INTO card_configs ({CONFIG_COLUMNS}, sample) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (name) DO UPDATE SET {", ".join(f"{c} = excluded.{c}" for c in updates)}""",
                 (name, config.card_name, *(config.columns[f] for f in REQUIRED),
-                 config.date_format, int(config.negate_amount)),
+                 config.date_format, int(config.negate_amount), None if sample is KEEP else sample),
             )
 
     def get_config(self, name) -> Config:
-        row = self.db.execute("SELECT * FROM card_configs WHERE name = ?", (name,)).fetchone()
+        row = self.db.execute(f"SELECT {CONFIG_COLUMNS} FROM card_configs WHERE name = ?", (name,)).fetchone()
         if not row:
             raise ItemizeError(f"no config '{name}'")
         return _config(row)
 
+    def config_sample(self, name):
+        """Return the sample statement saved with a config, or None."""
+        row = self.db.execute("SELECT sample FROM card_configs WHERE name = ?", (name,)).fetchone()
+        if not row:
+            raise ItemizeError(f"no config '{name}'")
+        return row[0]
+
     def configs(self):
         """Return [(name, Config)] sorted by name."""
-        rows = self.db.execute("SELECT * FROM card_configs ORDER BY name").fetchall()
+        rows = self.db.execute(f"SELECT {CONFIG_COLUMNS} FROM card_configs ORDER BY name").fetchall()
         return [(row[0], _config(row)) for row in rows]
 
     def remove_config(self, name):
