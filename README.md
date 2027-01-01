@@ -3,6 +3,7 @@
 ## What it is
 
 - Personal tool to categorize credit card statements, one transaction at a time.
+- Use it either as a local web app (preferred) or a CLI tool.
 
 ## How it works
 
@@ -18,31 +19,6 @@ in the local SQLite file.
 ```sh
 python3 -m itemizeit serve
 ```
-
-Select one or more statements and click **Preview & export**. Choose a destination
-path and either create a new CSV or append to an existing one. The initial path is
-`~/Documents/ItemizeIt/itemized.csv` (change with `--export PATH`).
-
-Only categorized transactions are exported; skipping excludes a transaction until
-you categorize it again. Edit Category and Notes directly in the preview without
-changing the database. Category totals update as you edit. Append leaves existing
-rows untouched and omits duplicates from the preview. **New CSV (do not overwrite)**
-refuses an existing file; **New CSV (can overwrite)** replaces it with the previewed rows.
-
-During review, use **Reorder** to drag categories or move them with the arrow
-buttons. The order and number shortcuts are saved across statements and restarts.
-
-Open a statement's **Transactions** view to see every row and save Category and
-Notes edits directly to SQLite. Click a row to save its edits and open that exact
-transaction in card-by-card review. Statement and review pages have their own URLs;
-browser Back/Forward and refresh preserve navigation without adding a history
-entry for every card.
-
-Use **Rename** beside a statement to change its display name without changing
-the source file or transactions. Use **Remove** to delete it and its unshared transactions.
-Transactions used by other statements and CSV files already exported are kept.
-
-Click Quit in the app when you're done.
 
 ## Usage (command line)
 
@@ -121,13 +97,14 @@ Corner Grocer,42.10,2026-12-01,2026-12-02,,Groceries,weekly shop
 
 ## Roadmap
 
-- Add the ability to translate different credit card statements to a common format.
-- Package the web app as a Mac app.
-- Add support for BYO decision model to help categorize suggestions.
+- [X] Add the ability to translate different credit card statements to a common format.
+- [X] Package the web app as a Linux/Mac app.
+- [ ] Add support for BYO decision model to help categorize suggestions.
 
 ## Development
 
 - Python 3.10+, standard library only.
+- [Download builds or package locally](docs/builds.md) for Intel macOS and Ubuntu 22.04.
 - `python3 -m unittest discover -v`
 - Architecture: [docs/architecture.md](docs/architecture.md)
 - CLI reference: [docs/cli.md](docs/cli.md)

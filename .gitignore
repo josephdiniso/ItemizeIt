@@ -1,2 +1,5 @@
 __pycache__/
 *.db
+/.venv-build/
+/build/
+/dist/
