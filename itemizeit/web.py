@@ -8,6 +8,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import islice
 from pathlib import Path
+from socketserver import TCPServer
 from urllib.parse import unquote, urlsplit
 
 from .commands import Invalid, Skip, apply, from_request
@@ -244,6 +245,11 @@ def quit_app(app, store, body):
 
 class App(ThreadingHTTPServer):
     daemon_threads = True
+
+    def server_bind(self):
+        # This loopback-only server does not need a reverse DNS lookup at startup.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
 
     def __init__(self, db: Path, export_path: Path, port: int):
         Store(db).close()  # Create the database or reject an old one before serving.

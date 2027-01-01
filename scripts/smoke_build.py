@@ -40,7 +40,7 @@ def main():
                     raise RuntimeError(f"Packaged server exited: {log.read_text()}")
                 time.sleep(0.1)
             else:
-                raise RuntimeError("Packaged server did not start")
+                raise RuntimeError(f"Packaged server did not start. Startup log: {log.read_text()}")
             base, token = match.groups()
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 

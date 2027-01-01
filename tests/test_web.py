@@ -7,6 +7,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import quote
 from pathlib import Path
+from unittest.mock import patch
 
 from itemizeit.web import make_server
 
@@ -24,6 +25,19 @@ ISSUER = (
 )
 # Direct connections only, and no automatic redirects.
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+class StartupTest(unittest.TestCase):
+    def test_loopback_startup_does_not_resolve_hostnames(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            with patch("socket.getfqdn", side_effect=AssertionError("Unexpected reverse DNS lookup")):
+                server, _ = make_server(path / "test.db", path / "export.csv")
+            try:
+                self.assertEqual(server.server_name, "127.0.0.1")
+                self.assertEqual(server.server_port, server.server_address[1])
+            finally:
+                server.server_close()
 
 
 class WebTest(unittest.TestCase):
