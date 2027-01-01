@@ -66,3 +66,36 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+
+  release:
+    name: Publish release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: ItemizeIt-*
+          merge-multiple: true
+          path: release-assets
+      - name: Publish tested packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          test -s release-assets/ItemizeIt-linux-x86_64.tar.gz
+          test -s release-assets/ItemizeIt-macos-x86_64.zip
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --verify-tag --draft \
+              --title "ItemizeIt $RELEASE_TAG" \
+              --notes "Self-contained packages with Python included. Linux: x86_64 with glibc 2.35+, tested on Ubuntu 22.04. Mac: Intel, macOS 15+. Extract the package and launch ItemizeIt to open the local web app. The Mac app is not notarized. See the README for usage."
+          fi
+          gh release upload "$RELEASE_TAG" \
+            release-assets/ItemizeIt-linux-x86_64.tar.gz \
+            release-assets/ItemizeIt-macos-x86_64.zip --clobber
+          gh release edit "$RELEASE_TAG" --draft=false --latest

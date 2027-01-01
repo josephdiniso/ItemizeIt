@@ -4,12 +4,15 @@ GitHub Actions runs the unit tests on Python 3.10 and 3.12 and checks JavaScript
 syntax for pushes to `main`, `v*` tags, and pull requests. Pushes and manual
 **Run workflow** requests also build both native downloads after tests pass.
 
-Under **Actions > Tests and builds > a successful run > Artifacts**, download:
+## Release downloads
 
-| Artifact | Contents | Target |
+Use [GitHub Releases](https://github.com/josephdiniso/ItemizeIt/releases/latest)
+for public downloads, with no GitHub account required:
+
+| Download | Package | Target |
 | --- | --- | --- |
-| `ItemizeIt-ubuntu-22.04-x86_64` | `ItemizeIt-linux-x86_64.tar.gz` | Linux x86_64 with glibc 2.35+ |
-| `ItemizeIt-macos-intel` | `ItemizeIt-macos-x86_64.zip` | Intel Mac, macOS 15 or newer |
+| [Linux](https://github.com/josephdiniso/ItemizeIt/releases/latest/download/ItemizeIt-linux-x86_64.tar.gz) | `ItemizeIt-linux-x86_64.tar.gz` | Linux x86_64 with glibc 2.35+ |
+| [Intel Mac](https://github.com/josephdiniso/ItemizeIt/releases/latest/download/ItemizeIt-macos-x86_64.zip) | `ItemizeIt-macos-x86_64.zip` | Intel Mac, macOS 15 or newer |
 
 The Linux build is expected to work on modern glibc-based distributions, including
 Ubuntu 22.04+ and Debian 12+. Ubuntu 22.04 is the build and test platform, not an
@@ -26,7 +29,26 @@ With no arguments, the app starts the local web UI. CLI arguments also work, for
 example `./ItemizeIt/ItemizeIt --db /path/to/itemizeit.db serve`.
 Database and export defaults are unchanged; no user data is included in downloads.
 Each build is smoke-tested from its extracted archive: bundled assets, import,
-categorization, export, and shutdown. Artifacts expire after 14 days.
+categorization, export, and shutdown. Release downloads do not have the 14-day
+expiration of temporary Actions artifacts.
+
+## Publish a release
+
+Push a version tag pointing to the desired commit:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Use a new version for each release. After tests and both native builds pass,
+the workflow uploads both packages to a draft release, then publishes it as
+the latest release. README download links automatically point to that version.
+Failed builds do not publish a release. A failed upload can be retried by rerunning
+the workflow; existing draft assets are replaced.
+
+For development builds, use **Actions > Tests and builds > a run > Artifacts**.
+These downloads are wrapped in an extra ZIP and expire after 14 days.
 
 ## Build locally
 

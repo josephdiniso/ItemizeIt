@@ -12,9 +12,11 @@
 
 ## Usage (packaged app)
 
-No Python installation is needed. Open [GitHub Actions](https://github.com/josephdiniso/ItemizeIt/actions/workflows/ci.yml),
-select a successful **Tests and builds** run, and download your platform under
-**Artifacts**. Unzip that download to get the package below.
+**[Download for Linux](https://github.com/josephdiniso/ItemizeIt/releases/latest/download/ItemizeIt-linux-x86_64.tar.gz)**
+| **[Download for Intel Mac](https://github.com/josephdiniso/ItemizeIt/releases/latest/download/ItemizeIt-macos-x86_64.zip)**
+
+No Python installation or GitHub account is needed. Downloads are published in
+[GitHub Releases](https://github.com/josephdiniso/ItemizeIt/releases).
 
 **Linux (x86_64, glibc 2.35 or newer):**
 
