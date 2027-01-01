@@ -30,21 +30,26 @@ class CliDocsTest(unittest.TestCase):
             for option in action.option_strings:
                 self.assertIn(f"`{option}", DOC)
         for name, sub in commands().items():
-            section = sections()[name]
-            for action in sub._actions:
-                if isinstance(action, argparse._HelpAction):
-                    continue
-                with self.subTest(command=name, argument=action.dest):
-                    for option in action.option_strings:
-                        self.assertIn(f"`{option}", section)
-                    if action.option_strings:
-                        continue
-                    if action.choices:
-                        for choice in action.choices:
-                            self.assertIn(f"`{choice}", section)
-                    else:
-                        self.assertRegex(section, rf"\b{re.escape(action.dest.upper())}\b")
+            self.assert_documented(name, sub, sections()[name])
 
+    def assert_documented(self, name: str, parser: argparse.ArgumentParser, section: str) -> None:
+        for action in parser._actions:
+            if isinstance(action, argparse._HelpAction):
+                continue
+            with self.subTest(command=name, argument=action.dest):
+                for option in action.option_strings:
+                    self.assertIn(f"`{option}", section)
+                if action.option_strings:
+                    continue
+                if isinstance(action, argparse._SubParsersAction):
+                    for sub_name, sub in action.choices.items():
+                        self.assertIn(f"`{sub_name}", section)
+                        self.assert_documented(f"{name} {sub_name}", sub, section)
+                elif action.choices:
+                    for choice in action.choices:
+                        self.assertIn(f"`{choice}", section)
+                else:
+                    self.assertRegex(section, rf"\b{re.escape(action.dest.upper())}\b")
 
 if __name__ == "__main__":
     unittest.main()

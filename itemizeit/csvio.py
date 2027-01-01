@@ -1,6 +1,8 @@
 import csv
 import io
+import os
 import re
+import tempfile
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -34,15 +36,32 @@ def _negate(amount):
 
 
 def read_statement(path: Path, config=None):
+    """Read a statement file; see parse_statement."""
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError) as e:
+        raise ItemizeError(f"cannot read {path}: {e}") from e
+    return parse_statement(text, config)
+
+
+def header_row(text: str):
+    """Return the CSV header row of text, or []."""
+    try:
+        return next(csv.reader(io.StringIO(text.lstrip("\ufeff"))), [])
+    except csv.Error:
+        return []
+
+
+def parse_statement(text: str, config=None):
     """Return [(line, [MerchantName, Amount, SaleDate, PostDate])] in canonical form.
 
-    A config maps issuer columns, parses its date format, and can negate amounts. Raises
-    ItemizeError listing every problem.
+    A config maps issuer columns, parses its date format, and can negate amounts.
+    Drops empty and negative source amounts; raises ItemizeError listing remaining problems.
     """
     columns = config.columns if config else {f: f for f in REQUIRED}
     fmt = config.date_format if config else None
     try:
-        with path.open(newline="", encoding="utf-8-sig") as f:
+        with io.StringIO(text.lstrip("\ufeff"), newline="") as f:
             reader = csv.reader(f)
             headers = next(reader, None)
             if headers is None:
@@ -63,10 +82,15 @@ def read_statement(path: Path, config=None):
                     errors.append(f"line {line}: expected {len(headers)} fields, got {len(fields)}")
                     continue
                 get = lambda f: fields[col[f]].strip()
+                amount = get("Amount")
+                if not amount:
+                    continue
+                valid_amount = AMOUNT.fullmatch(amount)
+                if valid_amount and Decimal(amount) < 0:
+                    continue
                 if not get("MerchantName"):
                     errors.append(f"line {line}: {columns['MerchantName']} is empty")
-                amount = get("Amount")
-                if not AMOUNT.fullmatch(amount):
+                if not valid_amount:
                     errors.append(f"line {line}: {columns['Amount']} must be a plain decimal")
                 elif config and config.negate_amount:
                     amount = _negate(amount)
@@ -75,8 +99,8 @@ def read_statement(path: Path, config=None):
                     if value is None:
                         errors.append(f"line {line}: {columns[f]} must match {fmt or 'YYYY-MM-DD'}")
                 rows.append((line, [fields[col["MerchantName"]], amount, *dates]))
-    except (OSError, UnicodeDecodeError, csv.Error) as e:
-        raise ItemizeError(f"cannot read {path}: {e}") from e
+    except csv.Error as e:
+        raise ItemizeError(f"cannot parse CSV: {e}") from e
     if errors:
         raise ItemizeError("\n".join(errors))
     return rows
@@ -87,10 +111,16 @@ def key(card, merchant, sale_date, amount):
     return card.strip(), merchant.strip(), sale_date.strip(), format(Decimal(amount.strip()).normalize(), "f")
 
 
-def write_export(path: Path, rows):
-    """Append rows (in OUTPUT column order) not already in the file; return (added, present)."""
+def prepare_export(path: Path, rows, mode="append"):
+    """Return rows not already present, validating the destination without writing."""
+    if mode not in ("new", "append", "overwrite"):
+        raise ItemizeError("export mode must be 'new', 'append', or 'overwrite'")
     try:
-        text = path.read_text(encoding="utf-8-sig") if path.exists() else ""
+        if mode == "new" and path.exists():
+            raise ItemizeError(f"{path} already exists; choose another path or append")
+        if path.exists() and not path.is_file():
+            raise ItemizeError("destination must be a file")
+        text = path.read_text(encoding="utf-8-sig") if mode == "append" and path.exists() else ""
         existing = set()
         if text:
             reader = csv.reader(io.StringIO(text))
@@ -103,17 +133,48 @@ def write_export(path: Path, rows):
                     existing.add(_output_key(fields))
                 except ArithmeticError as e:
                     raise ItemizeError(f"{path} line {reader.line_num}: invalid Amount") from e
-        new = [r for r in rows if _output_key(r) not in existing]
-        with path.open("a", newline="", encoding="utf-8") as f:
-            writer = csv.writer(f)
-            if not text:
+        new = []
+        for row in rows:
+            row_key = _output_key(row)
+            if row_key not in existing:
+                new.append(row)
+                existing.add(row_key)
+    except (OSError, UnicodeDecodeError, csv.Error, ValueError) as e:
+        raise ItemizeError(f"cannot preview {path}: {e}") from e
+    return new, len(rows) - len(new)
+
+
+def write_export(path: Path, rows, mode="append"):
+    """Create, replace, or append a CSV; return (added, present)."""
+    new, present = prepare_export(path, rows, mode)
+    temporary = None
+    try:
+        if mode == "overwrite":
+            with tempfile.NamedTemporaryFile(mode="w", newline="", encoding="utf-8", dir=path.parent,
+                                             prefix=f".{path.name}.", delete=False) as f:
+                temporary = Path(f.name)
+                writer = csv.writer(f)
                 writer.writerow(OUTPUT)
-            elif not text.endswith("\n"):
-                f.write("\r\n")
+                writer.writerows(new)
+            os.replace(temporary, path)
+            return len(new), present
+        with path.open("x" if mode == "new" else "a+", newline="", encoding="utf-8") as f:
+            f.seek(0, io.SEEK_END)
+            size = f.tell()
+            writer = csv.writer(f)
+            if not size:
+                writer.writerow(OUTPUT)
+            elif new:
+                f.seek(0)
+                if not f.read().endswith("\n"):
+                    f.write("\r\n")
             writer.writerows(new)
-    except (OSError, UnicodeDecodeError, csv.Error) as e:
+    except (OSError, UnicodeError, csv.Error, ValueError) as e:
         raise ItemizeError(f"cannot write {path}: {e}") from e
-    return len(new), len(rows) - len(new)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return len(new), present
 
 
 def _output_key(row):

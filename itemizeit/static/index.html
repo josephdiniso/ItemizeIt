@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ItemizeIt</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="sidebar">
+    <div class="brand">
+      <img src="/favicon.ico" width="32" height="32" alt="">
+      <h1>ItemizeIt</h1>
+    </div>
+    <p class="nav-label">Workspace</p>
+    <nav aria-label="Main navigation">
+      <button type="button" data-page="statements">Statements</button>
+      <button type="button" data-page="cards">Cards</button>
+    </nav>
+    <div class="sidebar-footer">
+      <span class="local-badge">Local workspace</span>
+      <p>Your statements stay on this computer.</p>
+      <button type="button" id="quit">Quit</button>
+    </div>
+  </header>
+  <div class="workspace">
+    <div class="workspace-bar"><span>Personal finance</span><span class="local-badge">Local only</span></div>
+    <div class="content">
+      <p id="message" role="status"></p>
+      <main id="main" tabindex="-1"></main>
+    </div>
+  </div>
+</body>
+</html>

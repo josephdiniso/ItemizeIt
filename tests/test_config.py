@@ -1,29 +1,19 @@
-import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from itemizeit.config import Config, load_config
+from itemizeit.config import Config, from_dict
 from itemizeit.csvio import ItemizeError
+from itemizeit.store import Store
 
 COLUMNS = {"MerchantName": "Description", "Amount": "Amount", "SaleDate": "Date", "PostDate": "Date"}
 
 
-class LoadConfigTest(unittest.TestCase):
-    def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.dir = Path(tmp.name) / "configs"
-        self.dir.mkdir()
-
-    def load(self, config: object, name: str = "card") -> Config:
-        (self.dir / f"{name}.json").write_text(json.dumps(config), encoding="utf-8")
-        return load_config(self.dir, name)
-
+class FromDictTest(unittest.TestCase):
     def test_defaults(self):
         """Only Card Name and Columns are required; one source column may feed two fields."""
         self.assertEqual(
-            self.load({"Card Name": "Visa", "Columns": COLUMNS}),
+            from_dict({"Card Name": "Visa", "Columns": COLUMNS}),
             Config("Visa", COLUMNS, date_format="%Y-%m-%d", negate_amount=False),
         )
 
@@ -44,15 +34,60 @@ class LoadConfigTest(unittest.TestCase):
         for config in cases:
             with self.subTest(config=config):
                 with self.assertRaises(ItemizeError):
-                    self.load(config)
+                    from_dict(config)
 
-    def test_missing_or_unsafe_names_are_rejected(self):
-        """Config names must be plain file names that exist."""
-        (self.dir.parent / "outside.json").write_text(json.dumps({"Card Name": "Visa", "Columns": COLUMNS}))
-        for name in ["other", "../outside", ""]:
+
+class StoreConfigTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store = Store(Path(tmp.name) / "itemizeit.db")
+        self.addCleanup(self.store.close)
+
+    def test_save_get_list_remove(self):
+        """Saved configs round-trip, replace by name, and can be removed."""
+        visa = Config("Visa", COLUMNS, "%m/%d/%Y", True)
+        self.store.save_config("visa", visa)
+        self.assertEqual(self.store.get_config("visa"), visa)
+        self.store.save_config("visa", Config("Visa Signature", COLUMNS))
+        self.assertEqual(self.store.configs(), [("visa", Config("Visa Signature", COLUMNS))])
+        self.store.remove_config("visa")
+        self.assertEqual(self.store.configs(), [])
+        with self.assertRaises(ItemizeError):
+            self.store.get_config("visa")
+
+    def test_ascii_names_are_case_insensitive(self):
+        """Differently cased ASCII names still refer to one config."""
+        self.store.save_config("Visa", Config("Visa", COLUMNS))
+        self.store.save_config("VISA", Config("Visa Signature", COLUMNS))
+        self.assertEqual(self.store.get_config("visa"), Config("Visa Signature", COLUMNS))
+        self.assertEqual(len(self.store.configs()), 1)
+    def test_names_preserve_spaces_unicode_and_punctuation(self):
+        for name in ["Chase Sapphire", "Caf\u00e9 / Travel #1? 5% + 'Visa'", "%2F"]:
             with self.subTest(name=name):
+                config = Config(name, COLUMNS)
+                self.store.save_config(name, config)
+                self.assertEqual(self.store.get_config(name), config)
+                self.assertEqual(self.store.configs(), [(name, config)])
+                self.store.remove_config(name)
+                self.assertEqual(self.store.configs(), [])
+
+    def test_invalid_configs_are_not_saved(self):
+        """The store validates configs from any caller, such as a future web UI."""
+        cases = [
+            ("visa", Config(" ", COLUMNS)),
+            ("visa", Config("Visa", {**COLUMNS, "PostDate": ""})),
+            ("visa", Config("Visa", {"MerchantName": "Description"})),
+            ("visa", Config("Visa", COLUMNS, date_format="")),
+            ("", Config("Visa", COLUMNS)),
+            ("  ", Config("Visa", COLUMNS)),
+            (None, Config("Visa", COLUMNS)),
+        ]
+        for name, config in cases:
+            with self.subTest(name=name, config=config):
                 with self.assertRaises(ItemizeError):
-                    load_config(self.dir, name)
+                    self.store.save_config(name, config)
+        self.assertEqual(self.store.configs(), [])
 
 
 if __name__ == "__main__":

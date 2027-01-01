@@ -2,20 +2,33 @@ import json
 import sqlite3
 from pathlib import Path
 
-from .csvio import ItemizeError, key, read_statement, write_export
+from .config import Config, check_name, validate
+from .csvio import REQUIRED, ItemizeError, key, parse_statement, read_statement, write_export
 
-VERSION = 2
+VERSION = 5
 SEED = ["Groceries", "Dining", "Transportation", "Shopping", "Bills & Utilities", "Other"]
 
 SCHEMA = """
 CREATE TABLE categories (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    hidden INTEGER NOT NULL DEFAULT 0
+    hidden INTEGER NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE card_configs (
+    name TEXT PRIMARY KEY COLLATE NOCASE,
+    card_name TEXT NOT NULL,
+    merchant_column TEXT NOT NULL,
+    amount_column TEXT NOT NULL,
+    sale_date_column TEXT NOT NULL,
+    post_date_column TEXT NOT NULL,
+    date_format TEXT NOT NULL,
+    negate_amount INTEGER NOT NULL
 );
 CREATE TABLE statements (
     id INTEGER PRIMARY KEY,
     source TEXT NOT NULL,
+    name TEXT NOT NULL,
     card_name TEXT NOT NULL
 );
 CREATE TABLE transactions (
@@ -53,7 +66,18 @@ class Store:
         if version == 0:
             with self.db:
                 self.db.executescript(SCHEMA)
-                self.db.executemany("INSERT INTO categories (name) VALUES (?)", [(n,) for n in SEED])
+                self.db.executemany("INSERT INTO categories (sort_order, name) VALUES (?, ?)", enumerate(SEED, 1))
+                self.db.execute(f"PRAGMA user_version = {VERSION}")
+        elif version in (3, 4):
+            with self.db:
+                self.db.execute("BEGIN")
+                if version == 3:
+                    self.db.execute("ALTER TABLE categories ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
+                    self.db.execute("UPDATE categories SET sort_order = id")
+                self.db.execute("ALTER TABLE statements ADD COLUMN name TEXT NOT NULL DEFAULT ''")
+                self.db.executemany("UPDATE statements SET name = ? WHERE id = ?",
+                                    [(Path(source).name, sid) for sid, source in
+                                     self.db.execute("SELECT id, source FROM statements").fetchall()])
                 self.db.execute(f"PRAGMA user_version = {VERSION}")
         elif version != VERSION:
             self.db.close()
@@ -62,14 +86,17 @@ class Store:
     def close(self):
         self.db.close()
 
-    def import_statement(self, path: Path, config=None):
-        """Return (statement_id, new_count, duplicate_lines)."""
-        rows = read_statement(path, config)
+    def import_statement(self, source, config=None, text=None):
+        """Import a statement file, or uploaded text named source. Return (statement_id, new_count, duplicate_lines)."""
+        if text is None:
+            rows, source = read_statement(source, config), str(Path(source).resolve())
+        else:
+            rows = parse_statement(text, config)
         card = config.card_name if config else ""
         new, duplicates, seen = 0, [], set()
         with self.db:
             sid = self.db.execute(
-                "INSERT INTO statements (source, card_name) VALUES (?, ?)", (str(path.resolve()), card)
+                "INSERT INTO statements (source, name, card_name) VALUES (?, ?, ?)", (source, Path(source).name, card)
             ).lastrowid
             for line, fields in rows:
                 merchant, amount, sale_date, _ = fields
@@ -98,9 +125,9 @@ class Store:
         return sid, new, duplicates
 
     def statements(self):
-        """Return [(id, source, categorized, total)]."""
+        """Return [(id, name, card_name, categorized, total)]."""
         return self.db.execute(
-            """SELECT s.id, s.source, COUNT(t.category_id), COUNT(r.line)
+            """SELECT s.id, s.name, s.card_name, COUNT(t.category_id), COUNT(r.line)
                FROM statements s
                LEFT JOIN statement_rows r ON r.statement_id = s.id
                LEFT JOIN transactions t ON t.id = r.transaction_id
@@ -113,19 +140,59 @@ class Store:
             raise ItemizeError(f"no statement {sid}")
         return row
 
-    def uncategorized(self, sid):
-        """Return [(transaction_id, merchant, sale_date, amount)] in source order, as imported."""
+    def remove_statement(self, sid):
+        """Delete a statement and transactions not used by another statement."""
+        with self.db:
+            self._statement(sid)
+            transactions = self.db.execute(
+                "SELECT DISTINCT transaction_id FROM statement_rows WHERE statement_id = ?", (sid,)
+            ).fetchall()
+            self.db.execute("DELETE FROM statement_rows WHERE statement_id = ?", (sid,))
+            self.db.execute("DELETE FROM statements WHERE id = ?", (sid,))
+            self.db.executemany(
+                """DELETE FROM transactions WHERE id = ? AND NOT EXISTS
+                   (SELECT 1 FROM statement_rows WHERE transaction_id = transactions.id)""", transactions
+            )
+
+    def rename_statement(self, sid, name):
+        if not isinstance(name, str) or not name.strip():
+            raise ItemizeError("statement name must not be blank")
+        with self.db:
+            self._statement(sid)
+            self.db.execute("UPDATE statements SET name = ? WHERE id = ?", (name.strip(), sid))
+
+    def rows(self, sid):
+        """Return [(transaction_id, merchant, sale_date, amount, category, notes)] in source order, as imported."""
         self._statement(sid)
         rows = self.db.execute(
-            """SELECT t.id, r.fields
+            """SELECT t.id, r.fields, c.name, t.notes
                FROM statement_rows r JOIN transactions t ON t.id = r.transaction_id
-               WHERE r.statement_id = ? AND t.category_id IS NULL ORDER BY r.line""",
+               LEFT JOIN categories c ON c.id = t.category_id
+               WHERE r.statement_id = ? ORDER BY r.line""",
             (sid,),
         ).fetchall()
-        return [(tid, m, d, a) for tid, (m, a, d, _) in ((tid, json.loads(f)) for tid, f in rows)]
+        result = []
+        for tid, fields, category, notes in rows:
+            merchant, amount, sale_date, _ = json.loads(fields)
+            result.append((tid, merchant, sale_date, amount, category, notes))
+        return result
 
     def active_categories(self):
-        return [r[0] for r in self.db.execute("SELECT name FROM categories WHERE hidden = 0 ORDER BY id")]
+        return [name for name, hidden in self.categories() if not hidden]
+
+    def categories(self):
+        """Return [(name, hidden)] in saved review order."""
+        return [(n, bool(h)) for n, h in self.db.execute("SELECT name, hidden FROM categories ORDER BY sort_order, id")]
+
+    def reorder_categories(self, names):
+        with self.db:
+            categories = self.categories()
+            active = [name for name, hidden in categories if not hidden]
+            if (not isinstance(names, list) or any(not isinstance(name, str) for name in names)
+                    or len(names) != len(active) or set(names) != set(active)):
+                raise ItemizeError("order must contain each active category exactly once")
+            order = names + [name for name, hidden in categories if hidden]
+            self.db.executemany("UPDATE categories SET sort_order = ? WHERE name = ?", enumerate(order, 1))
 
     def suggest(self, tid):
         row = self.db.execute(
@@ -141,6 +208,8 @@ class Store:
         row = self.db.execute("SELECT id FROM categories WHERE name = ? AND hidden = 0", (name,)).fetchone()
         if not row:
             raise ItemizeError(f"no active category '{name}'")
+        if not self.db.execute("SELECT 1 FROM transactions WHERE id = ?", (tid,)).fetchone():
+            raise ItemizeError(f"no transaction {tid}")
         with self.db:
             self.db.execute(
                 """UPDATE transactions SET category_id = ?,
@@ -153,13 +222,54 @@ class Store:
         with self.db:
             self.db.execute("UPDATE transactions SET notes = ? WHERE id = ?", (notes, tid))
 
+    def update_transaction(self, tid, category, notes):
+        """Save inline category and notes edits together, preserving unchanged hidden categories."""
+        with self.db:
+            current = self.db.execute(
+                "SELECT category_id, categorized_seq FROM transactions WHERE id = ?", (tid,)
+            ).fetchone()
+            if current is None:
+                raise ItemizeError(f"no transaction {tid}")
+            category_id, stored_name = None, None
+            if category is not None:
+                found = self.db.execute(
+                    "SELECT id, name FROM categories WHERE name = ? AND (hidden = 0 OR id = ?)",
+                    (category, current[0]),
+                ).fetchone()
+                if found is None:
+                    raise ItemizeError(f"no active category '{category}'")
+                category_id, stored_name = found
+            sequence = current[1]
+            if category_id is None:
+                sequence = None
+            elif category_id != current[0]:
+                sequence = self.db.execute(
+                    "SELECT COALESCE(MAX(categorized_seq), 0) + 1 FROM transactions"
+                ).fetchone()[0]
+            self.db.execute(
+                "UPDATE transactions SET category_id = ?, notes = ?, categorized_seq = ? WHERE id = ?",
+                (category_id, notes, sequence, tid),
+            )
+        return {"category": stored_name, "notes": notes}
+
+    def skip(self, tid):
+        with self.db:
+            changed = self.db.execute(
+                "UPDATE transactions SET category_id = NULL, categorized_seq = NULL WHERE id = ?", (tid,)
+            ).rowcount
+        if not changed:
+            raise ItemizeError(f"no transaction {tid}")
+
     def create_category(self, name):
         """Add a category, or restore it if hidden. Return its stored name."""
         name = name.strip()
         if not name:
             raise ItemizeError("category name is empty")
         with self.db:
-            self.db.execute("INSERT OR IGNORE INTO categories (name) VALUES (?)", (name,))
+            self.db.execute(
+                """INSERT OR IGNORE INTO categories (name, sort_order)
+                   SELECT ?, COALESCE(MAX(sort_order), 0) + 1 FROM categories""", (name,)
+            )
             self.db.execute("UPDATE categories SET hidden = 0 WHERE name = ?", (name,))
         return self.db.execute("SELECT name FROM categories WHERE name = ?", (name,)).fetchone()[0]
 
@@ -172,15 +282,55 @@ class Store:
             raise ItemizeError(f"no category '{name}'")
 
     def export(self, sid, out: Path):
-        """Append the statement's rows to out; return (added, already_present)."""
-        source, card = self._statement(sid)
-        if out.resolve() == Path(source):
-            raise ItemizeError("refusing to write to the source statement")
-        rows = self.db.execute(
-            """SELECT r.fields, COALESCE(c.name, ''), t.notes
-               FROM statement_rows r JOIN transactions t ON t.id = r.transaction_id
-               LEFT JOIN categories c ON c.id = t.category_id
-               WHERE r.statement_id = ? ORDER BY r.line""",
-            (sid,),
-        ).fetchall()
-        return write_export(out, [json.loads(f) + [card, c, n] for f, c, n in rows])
+        """Append reviewed rows to out; return (added, already_present)."""
+        return write_export(out, [row["fields"] for row in self.export_rows([sid], out)])
+
+    def export_rows(self, statement_ids, out: Path):
+        """Collect reviewed transactions once across statements, in selection order."""
+        result, seen = [], set()
+        for sid in statement_ids:
+            source, card = self._statement(sid)
+            if out.resolve() == Path(source).resolve():
+                raise ItemizeError("refusing to write to the source statement")
+            rows = self.db.execute(
+                """SELECT t.id, r.fields, c.name, t.notes
+                   FROM statement_rows r JOIN transactions t ON t.id = r.transaction_id
+                   JOIN categories c ON c.id = t.category_id
+                   WHERE r.statement_id = ? ORDER BY r.line""", (sid,)
+            ).fetchall()
+            for tid, fields, category, notes in rows:
+                if tid not in seen:
+                    result.append({"id": tid, "fields": json.loads(fields) + [card, category, notes]})
+                    seen.add(tid)
+        return result
+
+    def save_config(self, name, config: Config):
+        """Validate and save a card config, replacing any config with the same name."""
+        name, config = check_name(name), validate(config)
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO card_configs VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (name, config.card_name, *(config.columns[f] for f in REQUIRED),
+                 config.date_format, int(config.negate_amount)),
+            )
+
+    def get_config(self, name) -> Config:
+        row = self.db.execute("SELECT * FROM card_configs WHERE name = ?", (name,)).fetchone()
+        if not row:
+            raise ItemizeError(f"no config '{name}'")
+        return _config(row)
+
+    def configs(self):
+        """Return [(name, Config)] sorted by name."""
+        rows = self.db.execute("SELECT * FROM card_configs ORDER BY name").fetchall()
+        return [(row[0], _config(row)) for row in rows]
+
+    def remove_config(self, name):
+        with self.db:
+            if not self.db.execute("DELETE FROM card_configs WHERE name = ?", (name,)).rowcount:
+                raise ItemizeError(f"no config '{name}'")
+
+
+def _config(row) -> Config:
+    _, card, *columns, date_format, negate = row
+    return Config(card, dict(zip(REQUIRED, columns)), date_format, bool(negate))
