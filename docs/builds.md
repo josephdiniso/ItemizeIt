@@ -8,8 +8,14 @@ Under **Actions > Tests and builds > a successful run > Artifacts**, download:
 
 | Artifact | Contents | Target |
 | --- | --- | --- |
-| `ItemizeIt-ubuntu-22.04-x86_64` | `ItemizeIt-linux-x86_64.tar.gz` | Ubuntu 22.04 x86_64 (including 22.04.5) |
+| `ItemizeIt-ubuntu-22.04-x86_64` | `ItemizeIt-linux-x86_64.tar.gz` | Linux x86_64 with glibc 2.35+ |
 | `ItemizeIt-macos-intel` | `ItemizeIt-macos-x86_64.zip` | Intel Mac, macOS 15 or newer |
+
+The Linux build is expected to work on modern glibc-based distributions, including
+Ubuntu 22.04+ and Debian 12+. Ubuntu 22.04 is the build and test platform, not an
+Ubuntu-only restriction; other distributions have not yet been verified.
+ARM, musl-based systems such as Alpine, and older glibc versions are not supported
+by this package.
 
 Extract the download. On Linux, keep the entire `ItemizeIt` directory together
 and run `./ItemizeIt/ItemizeIt`. On macOS, open `ItemizeIt.app`. The macOS app is

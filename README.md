@@ -8,7 +8,40 @@
 ## How it works
 
 - Import a statement -> review transactions -> export an itemized CSV.
-- Progress is saved locally (SQLite), so review can stop and resume.
+- Progress is saved locally with SQLite so review can stop and resume.
+
+## Usage (packaged app)
+
+No Python installation is needed. Open [GitHub Actions](https://github.com/josephdiniso/ItemizeIt/actions/workflows/ci.yml),
+select a successful **Tests and builds** run, and download your platform under
+**Artifacts**. Unzip that download to get the package below.
+
+**Linux (x86_64, glibc 2.35 or newer):**
+
+Expected to work on modern glibc-based distributions, including Ubuntu 22.04+
+and Debian 12+. Built and tested on Ubuntu 22.04; other distributions are not yet verified.
+
+```sh
+tar -xzf ItemizeIt-linux-x86_64.tar.gz
+./ItemizeIt/ItemizeIt
+```
+
+Keep the entire extracted `ItemizeIt` folder together.
+
+**Intel Mac (macOS 15 or newer):** unzip `ItemizeIt-macos-x86_64.zip` and open
+`ItemizeIt.app`. If macOS blocks the unsigned app, allow it in
+**System Settings > Privacy & Security**.
+
+The app opens in your browser. Use **Quit** in the app to stop it. Data is saved
+at `~/.local/share/itemizeit/itemizeit.db`, not inside the downloaded package.
+To use a different existing database on Linux:
+
+```sh
+./ItemizeIt/ItemizeIt --db /path/to/itemizeit.db serve
+```
+
+The packaged executable also accepts the CLI commands below in place of
+`python3 -m itemizeit`. See [build details](docs/builds.md) for local packaging.
 
 ## Usage (web app)
 
@@ -104,7 +137,7 @@ Corner Grocer,42.10,2026-12-01,2026-12-02,,Groceries,weekly shop
 ## Development
 
 - Python 3.10+, standard library only.
-- [Download builds or package locally](docs/builds.md) for Intel macOS and Ubuntu 22.04.
+- [Download builds or package locally](docs/builds.md) for Intel macOS and x86_64 Linux.
 - `python3 -m unittest discover -v`
 - Architecture: [docs/architecture.md](docs/architecture.md)
 - CLI reference: [docs/cli.md](docs/cli.md)

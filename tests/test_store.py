@@ -77,7 +77,7 @@ class StatementNameTest(unittest.TestCase):
             try:
                 self.assertEqual(store.statements(), [(sid, "December / Visa", "", 1, 1)])
                 self.assertEqual(store.rows(sid), before)
-                self.assertEqual(store.db.execute("SELECT source FROM statements").fetchone(), (str(source),))
+                self.assertEqual(store.db.execute("SELECT source FROM statements").fetchone(), (str(source.resolve()),))
             finally:
                 store.close()
 

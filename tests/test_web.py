@@ -234,7 +234,7 @@ class WebTest(unittest.TestCase):
         edits = [{"id": r["id"], "category": "CSV only", "notes": 'note, with "quotes"\nand newline'}
                  for r in preview["rows"]]
         result = self.request("POST", "/api/export", {**selection, "rows": edits})
-        self.assertEqual(result, {"added": 2, "present": 0, "path": str(path)})
+        self.assertEqual(result, {"added": 2, "present": 0, "path": str(path.resolve())})
         with path.open(newline="") as f:
             exported = list(csv.reader(f))
         self.assertEqual(len(exported), 3)
